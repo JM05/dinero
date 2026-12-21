@@ -109,6 +109,12 @@ input::-webkit-date-and-time-value{text-align:left}
 .savebar .btn{flex:1}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(96px + env(safe-area-inset-bottom));background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:14px;z-index:40;max-width:90%;text-align:center}
 .hint{font-size:13px;color:var(--mute);margin-top:6px}
+.ord{display:flex;flex-direction:column;gap:2px;margin-right:8px}
+.ordb{border:0;background:transparent;color:var(--mute);font-size:12px;line-height:1;padding:3px 6px;cursor:pointer}
+.ordb:disabled{opacity:.25}
+.row.accr{flex:1;padding:0;border:0;margin:0}
+details.adv summary{font-size:13px;color:var(--mute);margin-top:12px;cursor:pointer}
+.nq{display:flex;align-items:center;gap:10px;margin-top:8px}.nq span{flex:0 0 112px;font-size:14px}.nq input{flex:1}
 textarea.paste{min-height:150px;font:13px/1.35 ui-monospace,Menlo,monospace}
 .syncMsg{font-size:13px;margin-top:8px} .syncMsg:empty{display:none} .syncMsg.good{color:var(--acc)} .syncMsg.bad{color:var(--bad)}
 .hbar{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -173,7 +179,7 @@ function seed(){
   const fijo=(nombre,cat,frecuencia,dia,extra={})=>({id:uid(),nombre,monto:0,dia,frecuencia,mesAncla:1,quincena:'auto',modo:frecuencia===12?'provision':'cobro',categoriaId:c(cat),cuentaId:null,activo:true,...extra});
   const fijos=[fijo('Renta','Casa',1,1,{quincena:1}),fijo('Luz','Casa',2,10),fijo('Agua','Casa',2,10),fijo('Internet','Casa',1,5),
     fijo('PPR','Ahorro',1,1,{cuentaId:cuentas[4].id}),fijo('Seguro de auto','Transporte',12,1),fijo('Tenencia','Transporte',12,31,{mesAncla:3})];
-  return {version:VER,creado:today(),semilla:true,config:{pagoDia1:15,pagoDia2:'ultimo',ajusteFinde:true,nominaEsperada:0,ahorroPlan:0,ultimaCuentaId:cuentas[0].id,ultimoExport:null},
+  return {version:VER,creado:today(),semilla:true,config:{pagoDia1:15,pagoDia2:'ultimo',ajusteFinde:true,nominaEsperada:0,nominaQ:{},ahorroPlan:0,ultimaCuentaId:cuentas[0].id,ultimoExport:null},
     cuentas,categorias,fijos,msi:[],movs:[],borr:{}};
 }
 function migrate(d){
@@ -185,7 +191,15 @@ function migrate(d){
   for(const a of d.cuentas) if(ren[a.alias]) a.alias=ren[a.alias];
   if(!d.borr||typeof d.borr!=='object'||Array.isArray(d.borr)) d.borr={};
   for(const k of COLLS) d[k]=d[k].filter(x=>x&&x.id);
+  sortCuentas(d);
   return d;
+}
+/* orden que eliges en Más > Cuentas; sin orden guardado se respeta el de la lista */
+function sortCuentas(st){const ix=new Map(st.cuentas.map((a,i)=>[a.id,i]));const o=a=>a.orden!=null?+a.orden:1e6+ix.get(a.id);st.cuentas.sort((a,b)=>o(a)-o(b)||ix.get(a.id)-ix.get(b.id))}
+function moveAcc(id,dir){
+  const a=acc(id);if(!a)return;const grp=S.cuentas.filter(x=>x.tipo===a.tipo),i=grp.indexOf(a),j=i+dir;if(j<0||j>=grp.length)return;
+  S.cuentas.forEach((x,k)=>{if(x.orden!==k)x.orden=k});
+  const b=grp[j],t=a.orden;a.orden=b.orden;b.orden=t;sortCuentas(S);save();render();
 }
 const COLLS=['cuentas','categorias','fijos','msi','movs'];
 const LOCALCFG=['ultimaCuentaId','ultimoExport'];
@@ -303,13 +317,20 @@ function msiCuotaEn(x,P){const i=msiIdx(x,P.y,P.m);return(i>=0&&i<x.meses&&(+x.q
 function msiRestantes(x,y,m){const i=msiIdx(x,y,m);return Math.max(0,Math.min(x.meses,x.meses-i))}
 
 /* ================= cálculo del periodo ================= */
+/* nómina esperada de una quincena: la que capturaste en Más; si no hay, el promedio de tus últimas 3 nóminas registradas */
+function nomEspDe(id){
+  const cap=+((S.config.nominaQ||{})[id])||0;if(cap)return{v:cap,src:'cap'};
+  return memo('ne'+id,()=>{const map=nominaMap(),ids=Object.keys(map).filter(k=>k<id).sort().slice(-3);
+    if(ids.length){const v=ids.reduce((s,k)=>s+sum(map[k]),0)/ids.length;return{v:Math.round(v*100)/100,src:'prom',n:ids.length}}
+    const old=+S.config.nominaEsperada||0;return{v:old,src:old?'old':'none'}});
+}
 function calc(P){return memo('c'+P.id,()=>calc_(P))}
 function calc_(P){
   const inP=mv=>mv.fecha>=P.start&&mv.fecha<=P.end;
   const mine=nominaMap()[P.id]||[],mineIds=new Set(mine.map(x=>x.id));
   const nomReal=sum(mine),hayNom=mine.length>0;let otros=0;
   for(const mv of S.movs) if(mv.tipo==='ingreso'&&inP(mv)&&!mineIds.has(mv.id)&&!(mv.esNomina&&Object.values(nominaMap()).some(a=>a.includes(mv))))otros+=+mv.monto;
-  const nomEsp=+S.config.nominaEsperada||0;
+  const ne=nomEspDe(P.id),nomEsp=ne.v;
   const I=(hayNom?nomReal:nomEsp)+otros;
   let F=0;const fijosDet=[],listed=new Set();
   for(const f of S.fijos){
@@ -326,7 +347,7 @@ function calc_(P){
   const msiDet=[];for(const x of S.msi){const c=msiCuotaEn(x,P);if(c){F+=c;msiDet.push({x,c})}}
   const A=+S.config.ahorroPlan||0, D=I-F-A;
   const vars=S.movs.filter(mv=>mv.tipo==='gasto'&&!mv.fijoId&&inP(mv));
-  return{P,I,hayNom,nomReal,nomEsp,otros,F,fijosDet,msiDet,A,D,G:sum(vars),vars};
+  return{P,I,hayNom,nomReal,nomEsp,nomSrc:ne.src,otros,F,fijosDet,msiDet,A,D,G:sum(vars),vars};
 }
 function diario(t){
   const P=periodOf(t),c=calc(P);
@@ -390,6 +411,7 @@ function mergeState(L0,R0){
   }
   const cw=pickNewer(L.config,R.config);out.config={...cw};for(const k of LOCALCFG)out.config[k]=L0.config[k];
   if(!out.cuentas.some(a=>a.id===out.config.ultimaCuentaId))out.config.ultimaCuentaId=out.cuentas[0]?.id||null;
+  sortCuentas(out);
   return out;
 }
 function canon(st){
@@ -400,7 +422,7 @@ function canon(st){
 function applyLocal(st){
   const before=canon(S);
   const keep={};for(const k of LOCALCFG)keep[k]=S.config[k];
-  S=st;for(const k of LOCALCFG)if(keep[k]!==undefined)S.config[k]=keep[k];
+  S=st;sortCuentas(S);for(const k of LOCALCFG)if(keep[k]!==undefined)S.config[k]=keep[k];
   if(!S.cuentas.some(a=>a.id===S.config.ultimaCuentaId))S.config.ultimaCuentaId=S.cuentas[0]?.id||null;
   S.semilla=false;SNAP=snapOf(S);DVER++;persist();
   if(canon(S)!==before&&READY)render();
@@ -491,9 +513,11 @@ function vHoy(){
   const t=today(),d=diario(t),{P,c}=d;let h='';
   const dia=d.trans+1;
   h+=`<div class="hbar"><h1>Hoy <span class="muted small" style="font-weight:400">· ${fDate(t)}</span></h1>${syncOn()?`<button class="btn sm" data-act="saveclose" ${SY.busy?'disabled':''}>Guardar y cerrar</button>`:''}</div>`;
-  if(!(+S.config.nominaEsperada)) h+=`<a class="notice tap" data-act="go" data-v="mas">Configura tu nómina esperada en <b>Más</b> y los montos de tus fijos en <b>Plan</b> para que el cálculo sea real.</a>`;
+  const neHoy=nomEspDe(P.id);
+  if(!neHoy.v&&!P.nomina) h+=`<a class="notice tap" data-act="go" data-v="mas">Captura tu nómina esperada en <b>Más</b> y los montos de tus fijos en <b>Plan</b> para que el cálculo sea real.</a>`;
+  else if(!P.nomina&&t>=payDate(P.y,P.m,P.k)) h+=`<a class="notice tap" data-act="capnom">Registra tu nómina real de la ${P.label}${neHoy.src==='prom'?`. Mientras, uso el promedio de tus últimas ${neHoy.n>1?neHoy.n+' nóminas':'nómina'} (${money(neHoy.v)})`:''}. Toca para capturarla.</a>`;
   const sinMonto=S.fijos.filter(f=>f.activo&&!(+f.monto)).length;
-  if(+S.config.nominaEsperada&&sinMonto) h+=`<a class="notice tap" data-act="go" data-v="plan">${sinMonto} fijo${sinMonto>1?'s':''} sin monto. Complétalos en Plan.</a>`;
+  if((neHoy.v||P.nomina)&&sinMonto) h+=`<a class="notice tap" data-act="go" data-v="plan">${sinMonto} fijo${sinMonto>1?'s':''} sin monto. Complétalos en Plan.</a>`;
   const le=S.config.ultimoExport,sc=syncCfg();
   if(syncOn()){if(sc.dirty&&(!sc.last||Date.now()-sc.last>2*864e5))h+=`<a class="notice tap" data-act="syncnow">☁️ Tienes cambios sin subir a tu Drive${sc.last?` desde el ${fStamp(sc.last)}`:''}. Toca para sincronizar.</a>`}
   else if(S.movs.length>5&&(!le||diff(le,t)>=14)) h+=`<a class="notice tap" data-act="go" data-v="mas">💾 ${le?`Tu último respaldo fue hace ${diff(le,t)} días`:'Aún no tienes respaldo'}. Conecta tu Drive en <b>Más</b> para respaldar solo, o exporta el JSON.</a>`;
@@ -511,7 +535,7 @@ function vHoy(){
   <div class="bar ${c.G>c.D?'over':''}"><i style="width:${pct}%"></i></div>
   <div class="kv num"><span>Gastado ${money(c.G)} de ${money(c.D)}</span><span class="${c.D-c.G<0?'neg':''}">Quedan ${money(c.D-c.G)}</span></div>
   <div class="small muted">${d.n} día${d.n>1?'s':''} restantes incluyendo hoy · ${P.nomina?`nómina del ${fDate(P.start)}`:'usando nómina esperada'}${P.late?'':` · siguiente nómina ~${fDate(P.esperadaSig)}`}</div></div>`;
-  if(P.late) h+=`<div class="notice">Tu nómina esperada el ${fDate(P.esperadaSig)} no se ha registrado: la quincena se extiende hasta que la registres (+ → Ingreso).</div>`;
+  if(P.late) h+=`<a class="notice tap" data-act="capnom">Tu nómina esperada el ${fDate(P.esperadaSig)} no se ha registrado: la quincena se extiende hasta que la registres. Toca para capturar el monto real.</a>`;
   const pend=c.fijosDet.filter(x=>x.kind==='pend').sort((a,b)=>a.date.localeCompare(b.date));
   if(pend.length||c.msiDet.length){
     h+=`<h2>Fijos por pagar esta quincena</h2><div class="card">`;
@@ -595,7 +619,7 @@ function vPlan(){
   const P=curNav(),c=calc(P);let h=`<h1>Plan</h1>${pnav(P)}`;
   const enCurso=today()>=P.start&&today()<=P.end, futuro=today()<P.start;
   h+=`<div class="card num">
-   <div class="kv"><span>Nómina ${c.hayNom?'<span class="muted small">(real)</span>':'<span class="muted small">(esperada)</span>'}</span><span>${money(c.hayNom?c.nomReal:c.nomEsp)}</span></div>
+   <div class="kv"><span>Nómina ${c.hayNom?'<span class="muted small">(real)</span>':`<span class="muted small">(${c.nomSrc==='prom'?'promedio':'esperada'})</span>`}</span><span>${money(c.hayNom?c.nomReal:c.nomEsp)}</span></div>
    ${c.otros?`<div class="kv"><span>Otros ingresos</span><span>${money(c.otros)}</span></div>`:''}
    <div class="kv"><span>− Fijos, MSI y apartados</span><span>${money(c.F)}</span></div>
    <div class="kv"><span>− Ahorro objetivo</span><span>${money(c.A)}</span></div>
@@ -652,23 +676,33 @@ function vPlan(){
 }
 
 /* ================= vista: Más ================= */
+function nqRows(){
+  let P=periodOf(today()),h='';const q=S.config.nominaQ||{};
+  for(let i=0;i<4;i++){const v=+q[P.id]||0,ne=nomEspDe(P.id),rl=nominaMap()[P.id],ph=v?'':rl?`real ${money(sum(rl))}`:(ne.src==='prom'?`promedio ${money(ne.v)}`:ne.v?money(ne.v):'0');
+    h+=`<div class="nq"><span>${P.k===1?'1ª':'2ª'} ${MES[P.m-1]} ${String(P.y).slice(2)}</span><input inputmode="decimal" data-nq="${P.id}" value="${v||''}" placeholder="${ph}"></div>`;P=nextP(P)}
+  return h;
+}
 function vMas(){
   const c=S.config;let h=`<h1>Más</h1>`;
   h+=`<h2>Quincena</h2><div class="card">
-  <label class="lab">Nómina neta esperada por quincena</label><input inputmode="decimal" data-cfg="nominaEsperada" value="${c.nominaEsperada||''}" placeholder="0">
+  <label class="lab">Nómina neta esperada</label>${nqRows()}
+  <div class="hint">Si dejas una vacía uso el promedio de tus últimas 3 nóminas registradas. Cuando registras tu nómina real (+ → Ingreso), esa sustituye a la esperada.</div>
   <label class="lab">Ahorro objetivo por quincena</label><input inputmode="decimal" data-cfg="ahorroPlan" value="${c.ahorroPlan||''}" placeholder="0">
+  <details class="adv"><summary>Avanzado: días de pago</summary>
   <div class="grid2"><div><label class="lab">1er día de pago</label><input inputmode="numeric" data-cfg="pagoDia1" value="${c.pagoDia1}"></div>
   <div><label class="lab">2º día de pago</label><select data-cfg="pagoDia2">${['ultimo',...Array.from({length:30},(_,i)=>i+1)].map(v=>`<option value="${v}" ${String(c.pagoDia2)===String(v)?'selected':''}>${v==='ultimo'?'Último del mes':v}</option>`).join('')}</select></div></div>
   <label class="check"><input type="checkbox" data-cfg="ajusteFinde" ${c.ajusteFinde?'checked':''}> Si cae en fin de semana, se paga el viernes anterior</label>
-  <div class="hint">Quincena actual: ${periodOf(today()).label} (${periodOf(today()).rango}). Los días de pago son solo la estimación: cada quincena empieza el día que registras tu nómina (+ → Ingreso, con la fecha en que llegó) y la registrada sustituye a la esperada.</div></div>`;
+  <div class="hint">Los días de pago son solo la estimación: cada quincena empieza el día que registras tu nómina, con la fecha en que llegó.</div></details>
+  <div class="hint">Quincena actual: ${periodOf(today()).label} (${periodOf(today()).rango}).</div></div>`;
   // cuentas
   const grupos=[['debito','Débito'],['efectivo','Efectivo'],['credito','Crédito'],['inversion','Inversión']];
   h+=`<h2>Cuentas</h2><div class="card">`;
   let liq=0,deuda=0,inv=0;
   for(const[t,l] of grupos){const as=S.cuentas.filter(a=>a.tipo===t);if(!as.length)continue;
     h+=`<div class="small muted" style="margin-top:6px">${l}</div>`;
-    for(const a of as){if(a.saldo!=null&&a.activa){if(t==='credito')deuda+=+a.saldo;else if(t==='inversion')inv+=+a.saldo;else liq+=+a.saldo}
-      h+=`<div class="row tap" data-act="editacc" data-id="${a.id}"><div class="tx"><b style="${a.activa?'':'opacity:.5'}">${esc(a.alias)}</b><span>${a.saldoFecha?'saldo al '+fDate(a.saldoFecha):'sin saldo'}${a.activa?'':' · inactiva'}</span></div><div class="am num">${a.saldo!=null?money(a.saldo,true):'—'}</div></div>`}}
+    as.forEach((a,i)=>{if(a.saldo!=null&&a.activa){if(t==='credito')deuda+=+a.saldo;else if(t==='inversion')inv+=+a.saldo;else liq+=+a.saldo}
+      const arr=as.length>1?`<div class="ord"><button class="ordb" data-act="accup" data-id="${a.id}" ${i?'':'disabled'} aria-label="Subir">▲</button><button class="ordb" data-act="accdown" data-id="${a.id}" ${i<as.length-1?'':'disabled'} aria-label="Bajar">▼</button></div>`:'';
+      h+=`<div class="row">${arr}<div class="row tap accr" data-act="editacc" data-id="${a.id}"><div class="tx"><b style="${a.activa?'':'opacity:.5'}">${esc(a.alias)}</b><span>${a.saldoFecha?'saldo al '+fDate(a.saldoFecha):'sin saldo'}${a.activa?'':' · inactiva'}</span></div><div class="am num">${a.saldo!=null?money(a.saldo,true):'—'}</div></div></div>`})}
   h+=`<div class="btns" style="margin-top:8px"><button class="btn" data-act="go" data-v="saldos">Ver patrimonio</button><button class="btn" data-act="newacc">+ Agregar cuenta</button></div><div class="hint">Solo alias. Nunca guardes números de cuenta o tarjeta.</div></div>`;
   // categorias
   h+=`<h2>Categorías</h2><div class="card"><div class="chips">${S.categorias.map(c=>`<button class="chip" style="${c.activa?'':'opacity:.5'}" data-act="editcat" data-id="${c.id}">${c.emoji} ${esc(c.nombre)}</button>`).join('')}<button class="chip" data-act="newcat">+ Nueva</button></div></div>`;
@@ -1086,6 +1120,9 @@ document.addEventListener('click',e=>{
     case'editfijo':fijoForm(fijoById(id));break;
     case'savefijo':saveFijo(id);break;
     case'delfijo':{const used=S.movs.some(m=>m.fijoId===id);if(confirm(used?'Este fijo tiene pagos registrados; esos pagos pasarán a ser variables. ¿Borrar?':'¿Borrar este fijo?')){S.fijos=S.fijos.filter(f=>f.id!==id);S.movs.forEach(m=>{if(m.fijoId===id){delete m.fijoId;delete m.aplica}});save();closeSheet();render()}break}
+    case'capnom':openCapture({tipo:'ingreso'});break;
+    case'accup':moveAcc(id,-1);break;
+    case'accdown':moveAcc(id,1);break;
     case'newacc':accForm(null);break;
     case'editacc':accForm(acc(id));break;
     case'saveacc':saveAcc(id);break;
@@ -1114,6 +1151,8 @@ document.addEventListener('input',e=>{
   if(e.target.id==='d-monto'&&draft?.tipo==='msi'){}
 });
 document.addEventListener('change',e=>{
+  const nq=e.target.dataset.nq;
+  if(nq){let v=parseAmt(e.target.value);const q={...(S.config.nominaQ||{})};if(isNaN(v)||!v)delete q[nq];else q[nq]=v;S.config.nominaQ=q;save();render();toast('Guardado');return}
   const c=e.target.dataset.cfg;
   if(c){let v=e.target.type==='checkbox'?e.target.checked:e.target.value;
     if(c==='nominaEsperada'||c==='ahorroPlan'){v=parseAmt(v);if(isNaN(v))v=0}
