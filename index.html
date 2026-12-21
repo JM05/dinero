@@ -80,6 +80,19 @@ nav{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px
 .amt span{font-size:34px;color:var(--mute)}
 .amt input{font-size:44px;font-weight:700;width:70%;text-align:center;border:0;background:none;color:var(--ink);outline:none;padding:0}
 .lab{font-size:13px;color:var(--mute);margin:12px 0 6px;display:block}
+/* selector de lista (categoría, cuenta) */
+.pick{display:flex;align-items:center;gap:10px;width:100%;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:12px;padding:12px 14px;font:inherit;font-size:16px;text-align:left;cursor:pointer}
+.pick .pv{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pick .pv.ph{color:var(--mute)}
+.pick .chev{color:var(--mute);font-size:20px;line-height:1}
+.pkscrim{z-index:30}
+.pklist{display:flex;flex-direction:column}
+.pkrow{display:flex;align-items:center;gap:12px;width:100%;border:0;border-bottom:1px solid var(--line);background:none;color:var(--ink);font:inherit;font-size:16px;text-align:left;padding:13px 4px;cursor:pointer}
+.pkrow:last-child{border-bottom:0}
+.pkrow .em{width:28px;text-align:center;font-size:20px;flex:none}
+.pkrow .nm{flex:1;min-width:0}
+.pkrow .ok{color:var(--acc);font-weight:700;font-size:18px}
+.pkrow.on{font-weight:600}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:7px 12px;font:inherit;font-size:14px;cursor:pointer}
 .chip.on{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -120,7 +133,7 @@ ol.steps{padding-left:20px;margin:6px 0;font-size:14px} ol.steps li{margin:4px 0
   <button class="tab" data-v="plan"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/></svg>Plan</button>
   <button class="tab" data-v="mas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/></svg>Más</button>
 </nav>
-<div id="sheet"></div>
+<div id="sheet"></div><div id="picker"></div>
 <input type="file" id="file" accept="application/json,.json" hidden>
 <script>
 'use strict';
@@ -444,7 +457,7 @@ const $=s=>document.querySelector(s);
 let view='hoy',navId=null,draft=null,movQ='';
 function toast(msg){const t=document.createElement('div');t.className='toast';t.textContent=msg;document.body.appendChild(t);setTimeout(()=>t.remove(),2600)}
 function openSheet(html){$('#sheet').innerHTML=`<div class="scrim" data-act="scrim"><div class="sheet">${html}</div></div>`}
-function closeSheet(){$('#sheet').innerHTML='';draft=null}
+function closeSheet(){$('#sheet').innerHTML='';closePicker();draft=null}
 const TIPO_IC={ingreso:'💰',transfer:'↔️',pagoTarjeta:'💳'};
 function movIcon(m){return m.tipo==='gasto'?(cat(m.categoriaId)?.emoji||'📦'):TIPO_IC[m.tipo]}
 function movTitle(m){
@@ -695,7 +708,22 @@ function fixAccs(){
   if(!src.some(a=>a.id===d.cuentaId))d.cuentaId=(src.find(a=>a.id===S.config.ultimaCuentaId)||src[0])?.id||null;
   if(d.tipo==='transfer'||d.tipo==='pagoTarjeta'){const ds_=accsFor(d.tipo,'dest').filter(a=>a.id!==d.cuentaId);if(!ds_.some(a=>a.id===d.destinoId))d.destinoId=null}
 }
-function accChips(list,field,sel){return `<div class="chips">${list.map(a=>`<button class="chip ${a.id===sel?'on':''}" data-act="dset" data-f="${field}" data-v="${a.id}">${esc(a.alias)}</button>`).join('')}</div>`}
+/* selector: un botón con lo elegido que abre una lista con todas las opciones */
+let PICK=null;
+function pickBtn(field,title,items,sel){
+  const it=items.find(x=>x.id===sel);
+  return `<button class="pick" data-act="pkopen" data-f="${field}" data-t="${esc(title)}">${it&&it.em?`<span>${it.em}</span>`:''}<span class="pv ${it?'':'ph'}">${it?esc(it.nm):'Elegir'}</span><span class="chev">›</span></button>`;
+}
+function accItems(list){return list.map(a=>({id:a.id,nm:a.alias,em:''}))}
+function catItems(cats){return cats.map(c=>({id:c.id,nm:c.nombre,em:c.emoji}))}
+function accChips(list,field,sel,title){PICK_SRC[field]=accItems(list);return pickBtn(field,title||'Elige una cuenta',PICK_SRC[field],sel)}
+const PICK_SRC={};
+function openPicker(field,title){
+  const items=PICK_SRC[field]||[],sel=draft&&draft[field];PICK={field};
+  $('#picker').innerHTML=`<div class="scrim pkscrim" data-act="pkscrim"><div class="sheet"><div class="top"><b>${esc(title)}</b><button class="x" data-act="pkclose">✕</button></div>
+  <div class="pklist">${items.map(x=>`<button class="pkrow ${x.id===sel?'on':''}" data-act="pkset" data-v="${x.id}">${x.em?`<span class="em">${x.em}</span>`:''}<span class="nm">${esc(x.nm)}</span>${x.id===sel?'<span class="ok">✓</span>':''}</button>`).join('')||'<div class="hint">No hay opciones.</div>'}</div></div></div>`;
+}
+function closePicker(){const p=$('#picker');if(p)p.innerHTML='';PICK=null}
 function renderCapture(focus){
   const d=draft;fixAccs();let h='';
   const title=d.edit?(d.tipo==='msi'?'Editar MSI':'Editar movimiento'):'Nuevo';
@@ -704,22 +732,23 @@ function renderCapture(focus){
   else if(d.tipo!=='msi')h+=`<div class="seg">${TIPOS.filter(x=>x[0]!=='msi').map(([k,l])=>`<button class="${d.tipo===k?'on':''}" data-act="dtipo" data-v="${k}">${l}</button>`).join('')}</div>`;
   h+=`<div class="amt"><span>$</span><input id="d-monto" inputmode="decimal" placeholder="0" value="${esc(d.monto)}" autocomplete="off"></div>`;
   const cats=S.categorias.filter(c=>c.activa||c.id===d.categoriaId);
-  const catChips=`<div class="chips">${cats.map(c=>`<button class="chip ${c.id===d.categoriaId?'on':''}" data-act="dset" data-f="categoriaId" data-v="${c.id}">${c.emoji} ${esc(c.nombre)}</button>`).join('')}</div>`;
+  PICK_SRC.categoriaId=catItems(cats);
+  const catChips=pickBtn('categoriaId','Elige una categoría',PICK_SRC.categoriaId,d.categoriaId);
   if(d.tipo==='gasto'){
-    h+=`<span class="lab">Categoría</span>${catChips}<span class="lab">Pagado con</span>${accChips(accsFor('gasto'),'cuentaId',d.cuentaId)}`;
+    h+=`<span class="lab">Categoría</span>${catChips}<span class="lab">Pagado con</span>${accChips(accsFor('gasto'),'cuentaId',d.cuentaId,'Pagado con')}`;
     h+=`<span class="lab">¿Fijo o variable?</span><select id="d-fijo"><option value="">Variable (cuenta para el disponible diario)</option>${S.fijos.filter(f=>f.activo||f.id===d.fijoId).map(f=>`<option value="${f.id}" ${f.id===d.fijoId?'selected':''}>Fijo: ${esc(f.nombre)}</option>`).join('')}</select>`;
     if(d.fijoId){const f=fijoById(d.fijoId);
       if(f?.modo==='provision')h+=`<div class="hint">Sale de lo apartado; no afecta tu quincena.</div>`;
       else h+=`<span class="lab">Aplica al cobro del</span><input type="date" id="d-aplica" value="${d.aplica||''}"><div class="hint">Pega en tu flujo el día que lo pagas (fecha de abajo) y marca como pagado el cobro de ${esc(f?.nombre)} de esa fecha, para que no se descuente dos veces.</div>`}
   }
   if(d.tipo==='ingreso'){
-    h+=`<span class="lab">Cuenta</span>${accChips(accsFor('ingreso'),'cuentaId',d.cuentaId)}
+    h+=`<span class="lab">Cuenta</span>${accChips(accsFor('ingreso'),'cuentaId',d.cuentaId,'Cuenta')}
     <label class="check"><input type="checkbox" id="d-nom" ${d.esNomina?'checked':''}> Es mi nómina (sustituye a la esperada)</label>
     <div class="hint">Rescatar CETES o vender acciones no es ingreso: usa Transferir.</div>`;
   }
   if(d.tipo==='transfer'||d.tipo==='pagoTarjeta'){
-    h+=`<span class="lab">Desde</span>${accChips(accsFor(d.tipo,'src'),'cuentaId',d.cuentaId)}
-    <span class="lab">${d.tipo==='pagoTarjeta'?'Tarjeta que pagas':'Hacia'}</span>${accChips(accsFor(d.tipo,'dest').filter(a=>a.id!==d.cuentaId),'destinoId',d.destinoId)}
+    h+=`<span class="lab">Desde</span>${accChips(accsFor(d.tipo,'src'),'cuentaId',d.cuentaId,'Desde')}
+    <span class="lab">${d.tipo==='pagoTarjeta'?'Tarjeta que pagas':'Hacia'}</span>${accChips(accsFor(d.tipo,'dest').filter(a=>a.id!==d.cuentaId),'destinoId',d.destinoId,d.tipo==='pagoTarjeta'?'Tarjeta que pagas':'Hacia')}
     <div class="hint">No cuenta como gasto.</div>`;
   }
   if(d.tipo==='msi'){
@@ -728,7 +757,7 @@ function renderCapture(focus){
     <span class="lab">Meses</span><div class="chips">${[3,6,9,12,13,18,24].map(n=>`<button class="chip ${+d.meses===n?'on':''}" data-act="dset" data-f="meses" data-v="${n}">${n}</button>`).join('')}</div>
     <div class="grid2"><div><span class="lab">Primera cuota</span><input type="month" id="d-pm" value="${d.primerMes}"></div>
     <div><span class="lab">Se descuenta en</span><select id="d-q"><option value="1" ${d.quincena==1?'selected':''}>1ª quincena</option><option value="2" ${d.quincena==2?'selected':''}>2ª quincena</option></select></div></div>
-    <span class="lab">Tarjeta</span>${accChips(accsFor('msi'),'cuentaId',d.cuentaId)}<span class="lab">Categoría</span>${catChips}`;
+    <span class="lab">Tarjeta</span>${accChips(accsFor('msi'),'cuentaId',d.cuentaId,'Tarjeta')}<span class="lab">Categoría</span>${catChips}`;
     const a=parseAmt(d.monto);if(a>0)h+=`<div class="hint">Cuota: ${money(a/d.meses,true)} al mes durante ${d.meses} meses. Cuenta como fijo, no como gasto variable.</div>`;
   }
   if(d.tipo!=='msi'){
@@ -1044,6 +1073,10 @@ document.addEventListener('click',e=>{
     case'saldosform':saldosForm();break;
     case'savesaldos':saveSaldos();break;
     case'dtipo':syncDraft();draft.tipo=t.dataset.v;renderCapture(false);break;
+    case'pkopen':syncDraft();openPicker(t.dataset.f,t.dataset.t);break;
+    case'pkscrim':if(e.target===t)closePicker();break;
+    case'pkclose':closePicker();break;
+    case'pkset':{if(!draft||!PICK)break;const f=PICK.field;closePicker();draft[f]=t.dataset.v;renderCapture(false);break}
     case'dset':{syncDraft();const f=t.dataset.f;draft[f]=f==='meses'?+t.dataset.v:t.dataset.v;renderCapture(false);break}
     case'tagpick':{const i=$('#d-tags'),p=i.value.split(',');p[p.length-1]=' '+t.dataset.v;i.value=p.map(s=>s.trim()).filter(Boolean).join(', ')+', ';renderTagSug();break}
     case'dsave':saveDraft();break;
