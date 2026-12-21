@@ -10,9 +10,16 @@
  * 3. Implementar → Nueva implementación → Aplicación web.
  *    Ejecutar como: Yo. Quién tiene acceso: Cualquier persona.
  * 4. Copia la URL que termina en /exec y pégala en la app (Más → Respaldo en Drive) junto con la clave.
+ *
+ * Además, la primera sincronización de cada semana guarda una copia semanal
+ * (dinero-AAAA-semanaNN.json) en la misma carpeta que dinero-datos.json y deja solo las últimas 12.
+ * Si ya tienes el script instalado y solo lo actualizas: pega este código, guarda y luego
+ * Implementar → Gestionar implementaciones → lápiz → Versión: Nueva versión → Implementar.
+ * Así la URL y la clave no cambian.
  */
 const FILE_NAME = 'dinero-datos.json';
 const BACKUP_NAME = 'dinero-datos-dia-anterior.json';
+const WEEKLY_KEEP = 12; // copias semanales que se conservan
 
 function crearClave() {
   const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
@@ -56,12 +63,46 @@ function doPost(e) {
       }
       req.data.rev = curRev + 1;
       file.setContent(JSON.stringify(req.data));
+      // La primera sincronización de cada semana guarda una copia semanal. Si falla, la sincronización sigue.
+      try { weeklyCopy_(file, req.data); } catch (err) { Logger.log('Copia semanal: ' + err); }
       return reply_({ok: true, rev: req.data.rev});
     } finally {
       lock.releaseLock();
     }
   }
   return reply_({ok: false, error: 'bad_request'});
+}
+
+function weeklyCopy_(file, data) {
+  const props = PropertiesService.getScriptProperties();
+  const tz = Session.getScriptTimeZone();
+  const ymd = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd').split('-').map(Number);
+  const w = isoWeek_(ymd[0], ymd[1], ymd[2]);
+  const tag = w.year + '-semana' + (w.week < 10 ? '0' : '') + w.week;
+  if (props.getProperty('WEEKLY_TAG') === tag) return;
+  const parents = file.getParents();
+  const folder = parents.hasNext() ? parents.next() : DriveApp.getRootFolder();
+  const name = 'dinero-' + tag + '.json';
+  const same = folder.getFilesByName(name);
+  if (same.hasNext()) same.next().setContent(JSON.stringify(data));
+  else folder.createFile(name, JSON.stringify(data), MimeType.PLAIN_TEXT);
+  props.setProperty('WEEKLY_TAG', tag);
+  // Deja solo las últimas WEEKLY_KEEP copias semanales (manda las viejas a la papelera, 30 días para recuperarlas).
+  const re = /^dinero-\d{4}-semana\d{2}\.json$/;
+  const list = [];
+  const it = folder.getFiles();
+  while (it.hasNext()) { const f = it.next(); if (re.test(f.getName())) list.push(f); }
+  list.sort((a, b) => a.getName() < b.getName() ? 1 : -1);
+  list.slice(WEEKLY_KEEP).forEach(f => f.setTrashed(true));
+}
+
+// Semana ISO (lunes a domingo; la semana 1 es la que trae el primer jueves del año).
+function isoWeek_(y, m, d) {
+  const t = new Date(Date.UTC(y, m - 1, d));
+  const dow = t.getUTCDay() || 7;
+  t.setUTCDate(t.getUTCDate() + 4 - dow);
+  const y1 = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+  return {year: t.getUTCFullYear(), week: Math.ceil(((t - y1) / 86400000 + 1) / 7)};
 }
 
 function doGet() {
