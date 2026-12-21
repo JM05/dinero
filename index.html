@@ -329,6 +329,7 @@ function syncCfg(){try{return JSON.parse(localStorage.getItem(SYNC_KEY))||{}}cat
 function setSyncCfg(c){try{localStorage.setItem(SYNC_KEY,JSON.stringify(c))}catch(e){}}
 function syncOn(){const c=syncCfg();return!!(c.url&&c.key)}
 function markDirty(){if(!syncOn())return;const c=syncCfg();if(!c.dirty){c.dirty=true;setSyncCfg(c)}}
+let SYNC_DRAFT={url:'',key:''};// lo que José pegó y aún no guarda: sobrevive al redibujar al volver a la app
 let SY={busy:false,msg:'',ok:null},syncTimer=null,syncAgain=false,lastTry=0;
 function setSync(busy,msg,ok){SY={busy,msg,ok};document.querySelectorAll('.syncMsg').forEach(el=>{el.textContent=msg;el.className='syncMsg '+(ok===false?'bad':ok?'good':'muted')});document.querySelectorAll('[data-act="saveclose"],[data-act="syncnow"]').forEach(b=>b.disabled=busy)}
 function scheduleSync(ms){if(!syncOn())return;clearTimeout(syncTimer);syncTimer=setTimeout(()=>syncNow(false),ms)}
@@ -856,8 +857,8 @@ function driveCard(){
   <li><b>Implementar → Nueva implementación → Aplicación web</b>. Ejecutar como: Yo. Quién tiene acceso: <b>Cualquier persona</b>. Copia la URL que termina en /exec.</li>
   <li>Pega aquí la URL y la clave. En tu otro dispositivo pega las mismas dos.</li></ol>
   <button class="btn full" data-act="copycode">Copiar código del script</button>
-  <label class="lab">URL de la implementación</label><input id="syncUrl" value="${esc(c.url||'')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false">
-  <label class="lab">Clave</label><input id="syncKey" value="" placeholder="La clave del Registro de ejecución" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label class="lab">URL de la implementación</label><input id="syncUrl" value="${esc(SYNC_DRAFT.url||c.url||'')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <label class="lab">Clave</label><input id="syncKey" value="${esc(SYNC_DRAFT.key||'')}" placeholder="La clave del Registro de ejecución" autocomplete="off" autocapitalize="off" spellcheck="false">
   <button class="btn pri full" style="margin-top:10px" data-act="syncconnect">Conectar</button>
   <p class="syncMsg ${SY.ok===false?'bad':SY.ok?'good':'muted'}">${esc(SY.msg)}</p>
   <div class="hint">Privacidad: hoy tus datos viven solo en este dispositivo. Al conectar, también quedan en un archivo de tu Drive. Solo entra quien tenga tu cuenta de Google, o la URL y la clave, que se guardan en tus dispositivos y nunca en el repositorio. Montos, notas y alias, sin números de cuenta.</div>`;
@@ -882,7 +883,7 @@ function syncConnect(){
   const url=($('#syncUrl').value||'').trim(),key=($('#syncKey').value||'').trim();
   if(!SYNC_URL_RE.test(url))return toast('La URL debe empezar con https://script.google.com/macros/s/ y terminar en /exec.');
   if(key.length<12)return toast('Pega la clave completa que salió al ejecutar crearClave.');
-  setSyncCfg({url,key,dirty:!S.semilla});render();syncNow(true).then(()=>render());
+  SYNC_DRAFT={url:'',key:''};setSyncCfg({url,key,dirty:!S.semilla});render();syncNow(true).then(()=>render());
 }
 
 /* ================= importar estados de cuenta (con revisión) ================= */
@@ -1075,6 +1076,8 @@ document.addEventListener('click',e=>{
 document.addEventListener('input',e=>{
   if(e.target.id==='q'){movQ=e.target.value;$('#movlist').innerHTML=movList(curNav())}
   if(e.target.id==='d-tags')renderTagSug();
+  if(e.target.id==='syncUrl')SYNC_DRAFT.url=e.target.value;
+  if(e.target.id==='syncKey')SYNC_DRAFT.key=e.target.value;
   if(e.target.id==='d-monto'&&draft?.tipo==='msi'){}
 });
 document.addEventListener('change',e=>{
